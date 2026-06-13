@@ -11,6 +11,9 @@
 import {ai} from '@/ai/genkit';
 import {z} from 'zod';
 
+// Helper function for the exponential backoff delay
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 const PredictDiseaseInputSchema = z.object({
   photoDataUri: z
     .string()
@@ -57,7 +60,30 @@ const predictDiseaseFlow = ai.defineFlow(
     outputSchema: PredictDiseaseOutputSchema,
   },
   async input => {
-    const {output} = await prompt(input);
-    return output!;
+    const maxRetries = 3;
+    
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const {output} = await prompt(input);
+        return output!;
+      } catch (error: any) {
+        const isOverloaded = error.message?.includes('503') || error.status === 503;
+        
+        // If it's a 503 and we have retries left, wait and try again
+        if (isOverloaded && attempt < maxRetries - 1) {
+          const waitTime = Math.pow(2, attempt) * 1000; // Waits 1s, then 2s
+          console.warn(`[Attempt ${attempt + 1}] Model overloaded. Retrying in ${waitTime}ms...`);
+          await delay(waitTime);
+          continue;
+        }
+        
+        // If it fails after all retries, or is a different type of error, throw it
+        console.error('Disease prediction error after retries:', error);
+        throw new Error(`AI flow error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      }
+    }
+    
+    // Fallback error (should rarely be reached)
+    throw new Error('Disease prediction flow failed unexpectedly.');
   }
 );
