@@ -118,7 +118,7 @@ GOOGLE_API_KEY=
 
 ### Home Page
 
-(Add Screenshot Here)
+()
 
 ### Disease Detection
 
